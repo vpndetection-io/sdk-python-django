@@ -204,6 +204,29 @@ def test_an_answer_without_the_asn_type_is_read_and_a_condition_on_it_never_matc
     assert status == 403, "the same condition blocks an answer that carries the type"
 
 
+def test_an_answer_without_is_vpn_is_read_and_a_condition_on_it_never_matches() -> None:
+    """A free key past its organization's full answers for the day gets the basics, with no
+    ``is_vpn``: read, attached as false, and a condition on it is a plan gap, never a block."""
+    warnings: list[str] = []
+    basics = serving({"is_relay": False, "is_tor": False, "asn": ASN, "trial_expired": True})
+    status, body = get(
+        call(
+            client=basics,
+            ip_selector=fixed_ip,
+            block_condition={"is_vpn": True},
+            on_warn=warnings.append,
+        )
+    )
+    assert status == 200
+    assert body["error"] is None and body["is_vpn"] is False, "the answer was read and attached"
+    reported = [w for w in warnings if "does not include" in w]
+    assert len(reported) == 1 and "is_vpn" in reported[0]
+
+    full = serving({"is_vpn": True, "asn": {**ASN, "type": "hosting"}})
+    status, _ = get(call(client=full, ip_selector=fixed_ip, block_condition={"is_vpn": True}))
+    assert status == 403, "the same condition blocks an answer that carries it"
+
+
 def test_a_condition_reaches_the_evidence_fields() -> None:
     nord = serving({"is_vpn": True, "vpn": {"provider": "nordvpn"}})
     status, _ = get(
@@ -514,7 +537,7 @@ def api_answering(
 ) -> list[str | None]:
     """The API's host, answering every lookup as a match for ``{"is_hosting": True}`` and,
     for a sent agent, with the verdict ``verdicts`` holds for it (None: no verdict, as
-    Unlimited answers). Returns the ``user_agent`` each lookup sent."""
+    the free plan's answers). Returns the ``user_agent`` each lookup sent."""
     sent: list[str | None] = []
 
     def handle(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
