@@ -32,7 +32,8 @@ VPNDETECTION = {"api_key": os.environ["VPNDETECTION_API_KEY"]}
 ```python
 def index(request):
     found = request.vpndetection
-    return HttpResponse("Hello, VPN user" if found.result.is_vpn else "Hello")
+    vpn = found.result is not None and found.result.is_vpn
+    return HttpResponse("Hello, VPN user" if vpn else "Hello")
 ```
 
 A request your `skip` claims gets no answer, so it carries no `request.vpndetection`. Wherever `skip` can apply, read the answer as `lookup(request)`, imported from `vpndetection_django`, which is `None` for such a request.
