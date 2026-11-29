@@ -59,6 +59,8 @@ def view(request: Any) -> JsonResponse:
             "is_vpn": found.result.is_vpn if found and found.result else None,
             "is_bogon": found.result.is_bogon if found and found.result else None,
             "error": type(found.error).__name__ if found and found.error else None,
+            "error_kind": found.error.kind if found and found.error else None,  # type: ignore[attr-defined]
+            "has_result": bool(found and found.result is not None),
             "attached": found is not None,
         }
     )
@@ -205,10 +207,10 @@ def test_an_answer_without_the_asn_type_is_read_and_a_condition_on_it_never_matc
 
 
 def test_an_answer_without_is_vpn_is_read_and_a_condition_on_it_never_matches() -> None:
-    """A free key past its organization's full answers for the day gets the basics, with no
-    ``is_vpn``: read, attached as false, and a condition on it is a plan gap, never a block."""
+    """The basics have no ``is_vpn``: read, attached as ``None``, and a condition on it is a
+    plan gap, never a block. (An answer with ``cap_reached`` true raises instead.)"""
     warnings: list[str] = []
-    basics = serving({"is_relay": False, "is_tor": False, "asn": ASN, "trial_expired": True})
+    basics = serving({"is_relay": False, "is_tor": False, "asn": ASN})
     status, body = get(
         call(
             client=basics,
@@ -218,7 +220,10 @@ def test_an_answer_without_is_vpn_is_read_and_a_condition_on_it_never_matches() 
         )
     )
     assert status == 200
-    assert body["error"] is None and body["is_vpn"] is False, "the answer was read and attached"
+    assert body["error"] is None and body["has_result"] is True, (
+        "the answer was read and attached"
+    )
+    assert body["is_vpn"] is None, "absent, never false"
     reported = [w for w in warnings if "does not include" in w]
     assert len(reported) == 1 and "is_vpn" in reported[0]
 
@@ -294,6 +299,66 @@ def test_a_failing_lookup_lets_the_visitor_through() -> None:
     )
     assert status == 200
     assert body["error"] == "VPNDetectionError"
+
+
+# A capped lookup is a failed one: the base SDK raises quota_exceeded for an answer with
+# cap_reached true, so the middleware attaches no answer, evaluates no condition, lets the
+# request through unless fail_closed, and logs it at error level at most once a minute.
+CAPPED = MIDDLEWARE["capped"]
+
+
+def capped() -> VPNDetection:
+    return serving({name: value for name, value in CAPPED["body"].items() if name != "ip"})
+
+
+def test_a_capped_lookup_fails_open_with_nothing_attached_and_no_condition_evaluated() -> None:
+    warnings: list[str] = []
+    status, body = get(
+        call(
+            client=capped(),
+            ip_selector=fixed_ip,
+            block_condition=CAPPED["condition"],
+            on_warn=warnings.append,
+        )
+    )
+    assert status == 200, "it fails open"
+    assert body["attached"] is True and body["has_result"] is False, "nothing attached"
+    assert body["error_kind"] == "quota_exceeded"
+    assert warnings == [], (
+        "the condition on is_vpn was not evaluated, so no plan gap is reported"
+    )
+
+
+def test_a_capped_lookup_is_refused_under_fail_closed() -> None:
+    status, body = get(
+        call(
+            client=capped(),
+            ip_selector=fixed_ip,
+            block_condition=CAPPED["condition"],
+            fail_closed=True,
+        )
+    )
+    assert status == 403
+    assert body == {"error": "access denied"}
+
+
+def test_a_capped_lookup_logs_at_error_level_naming_quota_exceeded_once_a_minute(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = call(client=capped(), ip_selector=fixed_ip, block_condition=CAPPED["condition"])
+    with caplog.at_level("DEBUG", logger="vpndetection"):
+        for _ in range(3):
+            get(client)
+    assert [record.levelname for record in caplog.records] == ["ERROR"], (
+        "three requests, one line"
+    )
+    assert "quota_exceeded" in caplog.records[0].getMessage()
+
+
+def test_a_view_check_judges_a_capped_lookup_as_a_failed_one() -> None:
+    client = call(client=capped(), ip_selector=fixed_ip)
+    assert get(client, "/guarded")[0] == 200, "block_if lets a failed lookup through"
+    assert get(client, "/guarded-closed")[0] == 403, "and refuses it under fail_closed"
 
 
 # The test that matters. Every other assertion here would pass whether or not the

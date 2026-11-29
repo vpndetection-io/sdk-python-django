@@ -175,7 +175,9 @@ class VPNDetectionMiddleware:
     Without a ``block_condition`` this only enriches the request and never refuses
     one, leaving the decision to your own views. A lookup that fails - network, quota,
     an outage of ours - lets the request through and records why on
-    ``request.vpndetection.error``, unless you set ``fail_closed``.
+    ``request.vpndetection.error``, unless you set ``fail_closed``. A capped lookup is a
+    failed one: the error is ``quota_exceeded``, no answer is attached, and it is logged at
+    error level at most once a minute.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
