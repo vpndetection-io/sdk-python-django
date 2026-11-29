@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Require vpndetection 6.0.0: a capped lookup fails open and is logged once a minute ([`4a5c237`](https://github.com/vpndetection-io/sdk-python-django/commit/4a5c2377320b680c5607cc58b263bcd44207765e))
+
 ## 2.3.7 - 2026-11-29
 
 ### Features
