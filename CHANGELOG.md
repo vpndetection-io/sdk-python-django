@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.3 - 2026-12-01
+
+### Fixes
+
+- Require vpndetection 6.2.1: a middleware retry count is checked at build ([`4fd7607`](https://github.com/vpndetection-io/sdk-python-django/commit/4fd7607ee0cced401bf2c8a402161ed85e19caef))
+
 ## 3.0.2 - 2026-12-01
 
 ### Features
