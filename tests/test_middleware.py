@@ -63,6 +63,10 @@ def view(request: Any) -> JsonResponse:
             "error_kind": found.error.kind if found and found.error else None,  # type: ignore[attr-defined]
             "has_result": bool(found and found.result is not None),
             "attached": found is not None,
+            "crawler": found.crawler if found else None,
+            "verdict": found.result.user_agent.verdict
+            if found and found.result and found.result.user_agent
+            else None,
         }
     )
 
@@ -139,6 +143,17 @@ def get(client: Any, url: str = "/") -> tuple[int, dict[str, Any]]:
 
 def fixed_ip(_request: Any) -> str:
     return PUBLIC_IP
+
+
+def assert_attached(case: dict[str, Any], body: dict[str, Any], client: Any, ip: str) -> None:
+    """The middleware looked ``ip`` up and attached the answer: a case expecting no block
+    passes with the middleware removed unless this holds."""
+    assert body["attached"] is True and body["ip"] == ip, case["why"]
+    assert body["error"] is None, case["why"]
+    if "bogon" in case:
+        assert body["is_bogon"] is True and client.asked == [], case["why"]
+    else:
+        assert body["has_result"] is True and client.asked == [ip], case["why"]
 
 
 def test_enriches_the_request_and_leaves_the_decision_to_the_app() -> None:
@@ -424,7 +439,7 @@ def test_corpus_conditions(case: dict[str, Any]) -> None:
     ip = case.get("bogon") or case["body"]["ip"]
     client = serving({k: v for k, v in (case.get("body") or {}).items() if k != "ip"})
     warnings: list[str] = []
-    status, _ = get(
+    status, body = get(
         call(
             client=client,
             ip_selector=lambda _request, ip=ip: ip,
@@ -433,6 +448,8 @@ def test_corpus_conditions(case: dict[str, Any]) -> None:
         )
     )
     assert status == (403 if case["expect"]["blocked"] else 200), case["why"]
+    if not case["expect"]["blocked"]:
+        assert_attached(case, body, client, ip)
     reported = [w for w in warnings if "does not include" in w]
     assert len(reported) == (1 if case["expect"]["missing"] else 0), case["why"]
     for member in case["expect"]["missing"]:
@@ -528,8 +545,10 @@ def test_corpus_conditions_through_block_if(case: dict[str, Any]) -> None:
     ip = case.get("bogon") or case["body"]["ip"]
     client = serving({k: v for k, v in (case.get("body") or {}).items() if k != "ip"})
     CASE.update(condition=case["condition"], warnings=[])
-    status, _ = get(call(client=client, ip_selector=lambda _request, ip=ip: ip), "/corpus")
+    status, body = get(call(client=client, ip_selector=lambda _request, ip=ip: ip), "/corpus")
     assert status == (403 if case["expect"]["blocked"] else 200), case["why"]
+    if not case["expect"]["blocked"]:
+        assert_attached(case, body, client, ip)
     reported = [w for w in CASE["warnings"] if "does not include" in w]
     assert len(reported) == (1 if case["expect"]["missing"] else 0), case["why"]
     for member in case["expect"]["missing"]:
@@ -634,11 +653,23 @@ def api_answering(
     return sent
 
 
-def visit(user_agent: str | None, url: str = "/", peer: str = PUBLIC_IP, **options: Any) -> int:
-    """One request through the README's settings, plus ``options``."""
+def visit_body(
+    user_agent: str | None, url: str = "/", peer: str = PUBLIC_IP, **options: Any
+) -> tuple[int, dict[str, Any]]:
+    """One request through the README's settings, plus ``options``: its status and the
+    view's account of what the middleware attached."""
     headers = {} if user_agent is None else {"User-Agent": user_agent}
     client = call(headers, api_key=os.environ["VPNDETECTION_API_KEY"], **options)
-    return int(client.get(url, REMOTE_ADDR=peer).status_code)
+    return fetch(client, url, peer)
+
+
+def fetch(client: Any, url: str, peer: str) -> tuple[int, dict[str, Any]]:
+    response = client.get(url, REMOTE_ADDR=peer)
+    return int(response.status_code), json.loads(response.content or b"{}")
+
+
+def visit(user_agent: str | None, url: str = "/", peer: str = PUBLIC_IP, **options: Any) -> int:
+    return visit_body(user_agent, url, peer, **options)[0]
 
 
 def test_allow_bots_sends_the_requests_own_user_agent(
@@ -674,7 +705,12 @@ def test_a_verified_crawler_passes_a_condition_it_meets_and_no_other_does(
     if url == "/":
         options["block_condition"] = {"is_hosting": True}
 
-    assert visit(GOOGLEBOT, url=url, **options) == status
+    got, body = visit_body(GOOGLEBOT, url=url, **options)
+    assert got == status
+    if verdict == "verified":
+        assert body["attached"] is True and body["ip"] == PUBLIC_IP
+        assert body["has_result"] is True and body["error"] is None
+        assert body["verdict"] == "verified" and body["crawler"] is True
 
 
 def test_a_condition_naming_the_verdict_refuses_a_forged_crawler(
@@ -725,6 +761,9 @@ def test_a_bogon_peer_with_a_crawlers_agent_is_no_plan_gap(
     if url == "/":
         options["block_condition"] = forged
 
-    assert visit(GOOGLEBOT, url=url, peer=peer, **options) == 200
+    status, body = visit_body(GOOGLEBOT, url=url, peer=peer, **options)
+    assert status == 200
+    assert body["attached"] is True and body["ip"] == peer and body["is_bogon"] is True
+    assert body["has_result"] is True and body["error"] is None
     assert sent == [], "a bogon reached the API"
     assert [w for w in warnings if "does not include" in w] == []
