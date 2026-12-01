@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.2 - 2026-12-01
+
+### Features
+
+- Require vpndetection 6.2.0: every request names the SDK in its User-Agent ([`f6b7a50`](https://github.com/vpndetection-io/sdk-python-django/commit/f6b7a505f5cc02c8ad29464472cbe85f3074e3b9))
+
 ## 3.0.1 - 2026-11-29
 
 ### Features
