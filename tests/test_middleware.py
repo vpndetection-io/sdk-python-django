@@ -15,6 +15,7 @@ from typing import Any
 import django
 import httpx
 import pytest
+import vpndetection
 from django.conf import settings
 
 PUBLIC_IP = "45.83.91.1"
@@ -553,16 +554,23 @@ def test_the_middleware_starts_the_way_the_readme_builds_it(
 # The README's middleware again, served a PUBLIC peer with a forged X-Forwarded-For: the key must
 # reach the API, and the socket address must be the one looked up. The test above is answered
 # with no request, so it passed with the key dropped. httpx's own transport answers for the
-# API's host alone, so nothing leaves the machine.
+# API's host alone, so nothing leaves the machine. The request names the library, which is
+# vpndetection's own version and not this package's.
 def test_the_readme_middleware_sends_its_key_for_a_public_peer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sent: list[tuple[str, str | None]] = []
+    sent: list[tuple[str, str | None, str | None]] = []
 
     def handle(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
         if request.url.host != "api.vpndetection.io":
             raise httpx.ConnectError("only the API's host answers here", request=request)
-        sent.append((request.url.path, request.headers.get("Authorization")))
+        sent.append(
+            (
+                request.url.path,
+                request.headers.get("Authorization"),
+                request.headers.get("User-Agent"),
+            )
+        )
         return httpx.Response(200, json={"ip": PUBLIC_IP, "is_vpn": True})
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
@@ -576,6 +584,7 @@ def test_the_readme_middleware_sends_its_key_for_a_public_peer(
     assert body["error"] is None and body["is_vpn"] is True
     assert len(sent) == 1 and sent[0][0].endswith(PUBLIC_IP)
     assert sent[0][1] == "Bearer a-key"
+    assert sent[0][2] == f"vpndetection-python/{vpndetection.__version__}"
 
 
 GOOGLEBOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
