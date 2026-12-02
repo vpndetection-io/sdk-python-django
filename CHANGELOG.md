@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.5 - 2026-12-02
+
+### Fixes
+
+- Require vpndetection 6.2.3: a tuple of block conditions reads as a list, and one that is no mapping is refused at build ([`46e56ea`](https://github.com/vpndetection-io/sdk-python-django/commit/46e56ea11d16926c380084f84c30719606968651))
+
 ## 3.0.4 - 2026-12-02
 
 ### Fixes
