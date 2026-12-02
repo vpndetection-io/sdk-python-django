@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.4 - 2026-12-02
+
+### Fixes
+
+- Require vpndetection 6.2.2: an empty block condition list is refused at build, a null member reads as absent ([`71262c4`](https://github.com/vpndetection-io/sdk-python-django/commit/71262c44c9fdd0c661173ade637e50259ad86fdc))
+
 ## 3.0.3 - 2026-12-01
 
 ### Fixes
