@@ -15,12 +15,14 @@ pip install vpndetection-django
 
 Requires Python 3.11 or newer.
 
-Lookups need no API key to try: the free plan answers each address's first lookups of the day without one. A free API key answers your organization's first lookups each day with every field. The Data plan answers every field on every lookup, with the hosting, CDN and proxy flags and the provider behind each flag: create a key in the [console](https://app.vpndetection.io).
+**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname`, country-level `location` and `asn`. Every lookup your app makes counts against that quota, and past it each lookup fails with `quota_exceeded` until the quota resets. The Data plan answers every field, with the hosting, CDN and proxy flags and the provider behind each flag, at the volume you need ([pricing](https://vpndetection.io/pricing)).
 
 Add it to `MIDDLEWARE` and configure it with a `VPNDETECTION` dict:
 
 ```python
 # settings.py
+import os
+
 MIDDLEWARE = [
     # ...
     "vpndetection_django.VPNDetectionMiddleware",
@@ -57,7 +59,7 @@ A condition is written in the shape of a result, keyed by the same names the API
 [{"is_tor": True}, {"is_resproxy": True}]  # a list is OR
 ```
 
-Values are matched by equality, strings without regard to case. A list means any-of. A dict of `gte`/`gt`/`lte`/`lt` compares numbers, and every bound you give must hold, so two of them are a range. A member the answer holds as a list (`web`, `pubproxy.protocols`, `bittorrent.clients`, `bot.agents`, `bot.categories`) matches when any one element does: `{"pubproxy": {"protocols": "socks5"}}` blocks a proxy that speaks SOCKS5 among others, and an object term such as `{"web": {"port": 443}}` must match a single row. Members set to `False` or `None` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic. A condition on `is_bot` or `asn.type` without a paid key is reported as a member your plan does not include and never matches.
+Values are matched by equality, strings without regard to case. A list means any-of. A dict of `gte`/`gt`/`lte`/`lt` compares numbers, and every bound you give must hold, so two of them are a range. A member the answer holds as a list (`web`, `pubproxy.protocols`, `bittorrent.clients`, `bot.agents`, `bot.categories`) matches when any one element does: `{"pubproxy": {"protocols": "socks5"}}` blocks a proxy that speaks SOCKS5 among others, and an object term such as `{"web": {"port": 443}}` must match a single row. Members set to `False` or `None` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic. A condition on `is_bot` or `asn.type` with a free key is reported as a member your plan does not include and never matches.
 
 Replace the refusal with `on_blocked`.
 
@@ -73,7 +75,7 @@ VPNDETECTION = {
 }
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a paid plan's answer carries `user_agent`: a keyless client never gets a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` are a paid plan's too, so a keyless app gets no bot pass.
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a paid plan's answer carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` are a paid plan's too, so a free key gets no bot pass.
 
 ### Blocking one view
 
@@ -111,9 +113,9 @@ If the address resolves to a private one, the middleware says so once through th
 
 ## When a lookup fails
 
-The request is let through, and the reason is recorded on the answer's `error`. Our outage should not become yours, so a network failure, an exhausted quota or a rejected key all fail open. Pass `fail_closed=True` to block instead.
+The request is let through, and the reason is recorded on the answer's `error`. Our outage should not become yours, so a network failure, a spent quota or a rejected key all fail open. Pass `fail_closed=True` to block instead.
 
-A capped lookup is a failed one: when your organization's lookups with every field are used, the client library raises `quota_exceeded` for the answer it gets, which has only the basics. The middleware attaches nothing, evaluates no `block_condition`, lets the request through (or refuses it under `fail_closed`) and says so on the `vpndetection` logger at error level, naming `quota_exceeded`, at most once a minute. The error is on the answer's `error`, and its `result` holds the basics. Private addresses are answered locally and never fail, so this will not lock you out in development.
+A key whose organization's quota is spent, or a paid key past its overage cap, fails the lookup too: the client library raises `quota_exceeded`, a `429` that lasts until the quota resets. The middleware attaches nothing, evaluates no `block_condition`, and lets the request through (or refuses it under `fail_closed`), the reason on the answer's `error`. An answer whose `cap_reached` is true (none is served today) fails the same way, as a `CappedAnswerError` whose `result` holds the answer, and the middleware says so on the `vpndetection` logger at error level, naming `quota_exceeded`, at most once a minute. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
 ## Cost and latency
 
@@ -131,7 +133,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The free plan's answer, without a key, leaves out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `company` and `abuse`, the AS's `type`, and of the detail behind each flag it answers only Tor's and relay's. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The AS's `type` and `is_vpn` are `None` the same way when an answer leaves them out, never `""` or `False`, and a `block_condition` on one never matches such an answer: the middleware reports it as a member the plan does not include.
+A free key's answers leave out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `company` and `abuse`, the city and region, the AS's `type`, and of the detail behind each flag they carry only Tor's and relay's. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The AS's `type` and `is_vpn` are `None` the same way when an answer leaves them out, never `""` or `False`, and a `block_condition` on one never matches such an answer: the middleware reports it as a member the plan does not include.
 
 ```python
 request.vpndetection.result.is_hosting  # None when your plan does not include it
