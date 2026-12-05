@@ -115,13 +115,15 @@ urlpatterns = [
 ]
 
 
-def serving(body: dict[str, Any], *, status: int = 200) -> VPNDetection:
+def serving(
+    body: dict[str, Any], *, status: int = 200, headers: dict[str, str] | None = None
+) -> VPNDetection:
     """A client whose every answer is ``body``, recording what it was asked about."""
 
     def handle(request: httpx.Request) -> httpx.Response:
         ip = request.url.path.lstrip("/")
         asked.append(ip)
-        return httpx.Response(status, json={"ip": ip, **body})
+        return httpx.Response(status, json={"ip": ip, **body}, headers=headers)
 
     asked: list[str] = []
     client = VPNDetection(cache=False, retries=0, transport=httpx.MockTransport(handle))
@@ -373,6 +375,92 @@ def test_a_capped_lookup_logs_at_error_level_naming_quota_exceeded_once_a_minute
 
 def test_a_view_check_judges_a_capped_lookup_as_a_failed_one() -> None:
     client = call(client=capped(), ip_selector=fixed_ip)
+    assert get(client, "/guarded")[0] == 200, "block_if lets a failed lookup through"
+    assert get(client, "/guarded-closed")[0] == 403, "and refuses it under fail_closed"
+
+
+# A key past its quota is refused with a 429 quota_exceeded and no answer (corpus
+# `middleware.quotaSpent`). The middleware treats it as the capped lookup above: nothing attached,
+# the request passes unless fail_closed refuses it, and the same error line is logged at most once
+# a minute.
+QUOTA_SPENT = MIDDLEWARE["quotaSpent"]
+
+
+def spent() -> VPNDetection:
+    return serving(
+        QUOTA_SPENT["body"], status=QUOTA_SPENT["status"], headers=QUOTA_SPENT["headers"]
+    )
+
+
+def test_a_spent_quota_fails_open_with_nothing_attached_and_no_condition_evaluated() -> None:
+    warnings: list[str] = []
+    status, body = get(
+        call(
+            client=spent(),
+            ip_selector=fixed_ip,
+            block_condition=QUOTA_SPENT["condition"],
+            on_warn=warnings.append,
+        )
+    )
+    assert status == 200, "it fails open"
+    assert body["attached"] is True and body["has_result"] is False, "nothing attached"
+    assert body["error_kind"] == "quota_exceeded"
+    assert warnings == [], (
+        "the condition on is_vpn was not evaluated, so no plan gap is reported"
+    )
+
+
+def test_a_spent_quota_is_refused_under_fail_closed() -> None:
+    status, body = get(
+        call(
+            client=spent(),
+            ip_selector=fixed_ip,
+            block_condition=QUOTA_SPENT["condition"],
+            fail_closed=True,
+        )
+    )
+    assert status == 403
+    assert body == {"error": "access denied"}
+
+
+def test_a_spent_quota_logs_at_error_level_naming_quota_exceeded_once_a_minute(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = call(
+        client=spent(), ip_selector=fixed_ip, block_condition=QUOTA_SPENT["condition"]
+    )
+    with caplog.at_level("DEBUG", logger="vpndetection"):
+        for _ in range(3):
+            get(client)
+    assert [record.levelname for record in caplog.records] == ["ERROR"], (
+        "three requests, one line"
+    )
+    assert "quota_exceeded" in caplog.records[0].getMessage()
+
+
+def test_a_failure_that_is_not_quota_exceeded_never_writes_the_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for status in (500, 401, 403, 400):
+        client = call(
+            client=serving({"error": "no"}, status=status),
+            ip_selector=fixed_ip,
+            block_condition={"is_vpn": True},
+        )
+        with caplog.at_level("DEBUG", logger="vpndetection"):
+            _, body = get(client)
+        assert body["error"] == "VPNDetectionError" and body["error_kind"] != "quota_exceeded"
+    retry = serving({"error": "slow down"}, status=429, headers={"Retry-After": "7"})
+    with caplog.at_level("DEBUG", logger="vpndetection"):
+        _, body = get(
+            call(client=retry, ip_selector=fixed_ip, block_condition={"is_vpn": True})
+        )
+    assert body["error_kind"] == "rate_limited"
+    assert caplog.records == []
+
+
+def test_a_view_check_judges_a_spent_quota_as_a_failed_lookup() -> None:
+    client = call(client=spent(), ip_selector=fixed_ip)
     assert get(client, "/guarded")[0] == 200, "block_if lets a failed lookup through"
     assert get(client, "/guarded-closed")[0] == 403, "and refuses it under fail_closed"
 
