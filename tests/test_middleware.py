@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import socket
+import threading
 from typing import Any
 
 import django
@@ -32,6 +34,8 @@ settings.configure(
 django.setup()
 
 from django.core.exceptions import ImproperlyConfigured
+from django.core.servers.basehttp import WSGIRequestHandler, WSGIServer
+from django.core.wsgi import get_wsgi_application
 from django.http import HttpRequest, JsonResponse
 from django.test import Client, RequestFactory
 from django.urls import path
@@ -504,6 +508,53 @@ def test_depth_counts_trusted_hops_from_the_right() -> None:
         )
     )
     assert client.asked == ["150.172.238.178"]
+
+
+def raw_get(lines: list[str], **options: Any) -> tuple[int, dict[str, Any]]:
+    """``GET /`` through Django's own WSGI server and handler, over a socket, sending each of
+    ``lines`` as a header line of its own. The test client takes its headers from a dict, so it
+    can never send one twice."""
+    settings.VPNDETECTION = options
+    httpd = WSGIServer(("127.0.0.1", 0), WSGIRequestHandler)
+    httpd.set_app(get_wsgi_application())
+    worker = threading.Thread(target=httpd.handle_request)
+    worker.start()
+    try:
+        head = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+        sent = (head + "".join(f"{line}\r\n" for line in lines) + "\r\n").encode()
+        with socket.create_connection(httpd.server_address[:2], timeout=10) as sock:
+            sock.sendall(sent)
+            answer = b""
+            while chunk := sock.recv(65536):
+                answer += chunk
+    finally:
+        worker.join(10)
+        httpd.server_close()
+    headers, _, payload = answer.partition(b"\r\n\r\n")
+    return int(headers.split(b" ", 2)[1]), json.loads(payload)
+
+
+# A repeated header is one list (RFC 9110 5.3): the visitor's own line first, the proxy's second.
+# The WSGI server joins the lines into one ``HTTP_X_FORWARDED_FOR`` before Django sees them
+# (wsgiref, which Django's server builds on, with a comma), and ``request.headers`` reads that.
+def test_a_repeated_x_forwarded_for_is_one_list_the_proxys_entry_last() -> None:
+    client = serving({"is_vpn": False})
+    status, body = raw_get(
+        ["X-Forwarded-For: 9.9.9.9", f"X-Forwarded-For: {PUBLIC_IP}"],
+        client=client,
+        ip_selector=xff_ip_selector(1),
+    )
+    assert status == 200
+    assert body["ip"] == PUBLIC_IP, "depth 1 is the proxy's entry, not the visitor's first line"
+    assert client.asked == [PUBLIC_IP]
+
+    single = serving({"is_vpn": False})
+    _, body = raw_get(
+        [f"X-Forwarded-For: 9.9.9.9, {PUBLIC_IP}"],
+        client=single,
+        ip_selector=xff_ip_selector(1),
+    )
+    assert body["ip"] == PUBLIC_IP and single.asked == [PUBLIC_IP], "the same as one line"
 
 
 def test_a_private_client_address_is_answered_locally_and_never_blocks() -> None:
