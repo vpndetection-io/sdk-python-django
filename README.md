@@ -115,7 +115,7 @@ If the address resolves to a private one, the middleware says so once through th
 
 The request is let through, and the reason is recorded on the answer's `error`. Our outage should not become yours, so a network failure, a spent quota or a rejected key all fail open. Pass `fail_closed=True` to block instead.
 
-A key whose organization's quota is spent, or a paid key past its overage cap, fails the lookup too: the client library raises `quota_exceeded`, a `429` that lasts until the quota resets. The middleware attaches nothing, evaluates no `block_condition`, and lets the request through (or refuses it under `fail_closed`), the reason on the answer's `error`. An answer whose `cap_reached` is true (none is served today) fails the same way, as a `CappedAnswerError` whose `result` holds the answer, and the middleware says so on the `vpndetection` logger at error level, naming `quota_exceeded`, at most once a minute. Private addresses are answered locally and never fail, so this will not lock you out in development.
+A key whose organization's quota is spent, or a paid key past its overage cap, fails the lookup too: the client library raises `quota_exceeded`, a `429` that lasts until the quota resets. The middleware attaches nothing, evaluates no `block_condition`, and lets the request through (or refuses it under `fail_closed`), the reason on the answer's `error`, and says so on the `vpndetection` logger at error level, naming `quota_exceeded`, at most once a minute. An answer whose `cap_reached` is true (none is served today) fails the same way, as a `CappedAnswerError` whose `result` holds the answer. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
 ## Cost and latency
 
@@ -133,7 +133,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-A free key's answers leave out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `company` and `abuse`, the city and region, the AS's `type`, and of the detail behind each flag they carry only Tor's and relay's. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The AS's `type` and `is_vpn` are `None` the same way when an answer leaves them out, never `""` or `False`, and a `block_condition` on one never matches such an answer: the middleware reports it as a member the plan does not include.
+A free key's answers leave out `is_hosting`, `is_cdn`, the five proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `company` and `abuse`, the city and region, the AS's `type`, and of the detail behind each flag they carry only Tor's and relay's. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The AS's `type` and `is_vpn` are `None` the same way when an answer leaves them out, never `""` or `False`, and a `block_condition` on one never matches such an answer: the middleware reports it as a member the plan does not include.
 
 ```python
 request.vpndetection.result.is_hosting  # None when your plan does not include it
