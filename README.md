@@ -15,7 +15,7 @@ pip install vpndetection-django
 
 Requires Python 3.11 or newer.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname`, country-level `location` and `asn`. Every lookup your app makes counts against that quota, and past it each lookup fails with `quota_exceeded` until the quota resets. The Data plan answers every field, with the hosting, CDN and proxy flags and the provider behind each flag, at the volume you need ([pricing](https://vpndetection.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname`, country-level `location` and `asn`. Every lookup your app makes counts against that quota, and past it each lookup fails with `quota_exceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing)).
 
 Add it to `MIDDLEWARE` and configure it with a `VPNDETECTION` dict:
 
@@ -75,7 +75,7 @@ VPNDETECTION = {
 }
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a paid plan's answer carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` are a paid plan's too, so a free key gets no bot pass.
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Not every plan answers the verdict ([pricing](https://vpndetection.io/pricing)): on a key whose plan does not, no crawler is let through, and the middleware warns once when that happens. `bot` and `is_bot` are not on every plan either, so a key whose plan lacks them gets no bot pass.
 
 ### Blocking one view
 
