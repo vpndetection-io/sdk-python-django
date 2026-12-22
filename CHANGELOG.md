@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.9 - 2026-12-22
+
+### Fixes
+
+- Require vpndetection 6.3.3: one non-public address warning, not one each ([`6d6de47`](https://github.com/vpndetection-io/sdk-python-django/commit/6d6de472d027f534a0143e1a6cd9f6684da60a84))
+
 ## 3.0.8 - 2026-12-21
 
 ### Fixes
