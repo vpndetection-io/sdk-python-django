@@ -290,6 +290,19 @@ def test_on_blocked_replaces_the_refusal() -> None:
     assert body == {"why": "nordvpn"}
 
 
+def test_an_on_blocked_of_none_leaves_the_middlewares_own_refusal() -> None:
+    client = serving({"is_vpn": True})
+    status, body = get(
+        call(
+            client=client,
+            ip_selector=fixed_ip,
+            block_condition={"is_vpn": True},
+            on_blocked=None,
+        )
+    )
+    assert (status, body) == (403, {"error": "access denied"})
+
+
 def test_skip_leaves_the_request_untouched() -> None:
     client = serving({"is_vpn": True})
     status, body = get(

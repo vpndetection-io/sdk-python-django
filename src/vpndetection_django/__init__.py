@@ -182,8 +182,8 @@ class VPNDetectionMiddleware:
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         configured: dict[str, Any] = dict(getattr(settings, "VPNDETECTION", {}) or {})
-        self._on_blocked: Callable[[HttpRequest, Lookup], HttpResponse] = configured.pop(
-            "on_blocked", _refuse
+        self._on_blocked: Callable[[HttpRequest, Lookup], HttpResponse] = (
+            configured.pop("on_blocked", None) or _refuse
         )
         self._core: Core[HttpRequest] = Core(
             Options(**configured), default_ip_selector, _user_agent
