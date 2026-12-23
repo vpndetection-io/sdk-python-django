@@ -159,7 +159,7 @@ A new address costs one lookup, given 2.5 seconds and no second try. After that 
 | --- | --- | --- |
 | `api_key` | | your key |
 | `base_url` | our API | a stand-in to [rehearse the failures](https://docs.vpndetection.io/get-started/production?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django) with |
-| `client` | built from the key | a `VPNDetection` you made with the [`vpndetection`](https://docs.vpndetection.io/integrations/python?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django) package, for another cache size or a fake in tests |
+| `client` | built from the key | a `VPNDetection` you made with the [`vpndetection`](https://docs.vpndetection.io/sdks/python?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django) package, for another cache size or a fake in tests |
 | `timeout`, `retries` | `2.5`, `0` | how long a visitor waits |
 | `ip_selector` | `REMOTE_ADDR` | whose address is checked |
 | `skip` | no request | which requests to leave alone |
