@@ -150,7 +150,7 @@ def block_if(
                     "vpndetection: block_if found no answer on this request; add "
                     "vpndetection_django.VPNDetectionMiddleware to MIDDLEWARE"
                 )
-            return refuse(request, found) if guard.blocks(found) else None
+            return _refusal(refuse, request, found) if guard.blocks(found) else None
 
         if iscoroutinefunction(view):
 
@@ -208,8 +208,19 @@ class VPNDetectionMiddleware:
             return self._get_response(request)
         request.vpndetection = lookup
         if lookup.blocked:
-            return self._on_blocked(request, lookup)
+            return _refusal(self._on_blocked, request, lookup)
         return self._get_response(request)
+
+
+def _refusal(
+    on_blocked: Callable[[HttpRequest, Lookup], HttpResponse],
+    request: HttpRequest,
+    found: Lookup,
+) -> HttpResponse:
+    """What ``on_blocked`` answers a refused visitor with. One that answers None, as one
+    that only logs does, still refuses: a view would otherwise run."""
+    answer = on_blocked(request, found)
+    return _refuse(request, found) if answer is None else answer
 
 
 def _check_on_blocked(on_blocked: object) -> None:

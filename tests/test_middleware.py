@@ -1015,3 +1015,32 @@ def test_block_if_through_method_decorator_warns_once_however_many_requests() ->
     assert [get(client, "/method-decorated")[0] for _ in range(3)] == [200, 200, 200]
     [line] = DECORATED
     assert line.startswith("block_if on MethodDecorated.get names is_hosting")
+
+
+SEEN: list[str | None] = []
+
+
+def note(request: HttpRequest, found: Any) -> Any:
+    SEEN.append(found.ip)
+
+
+@block_if({"is_vpn": True}, on_blocked=note)
+def guarded_noted(request: HttpRequest) -> JsonResponse:
+    return view(request)
+
+
+urlpatterns.append(path("guarded-noted", guarded_noted))
+
+
+def test_an_on_blocked_that_returns_nothing_still_refuses() -> None:
+    SEEN.clear()
+    client = call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    assert get(client, "/guarded-noted") == (403, {"error": "access denied"})
+    client = call(
+        client=serving({"is_vpn": True}),
+        ip_selector=fixed_ip,
+        block_condition={"is_vpn": True},
+        on_blocked=note,
+    )
+    assert get(client) == (403, {"error": "access denied"})
+    assert SEEN == [PUBLIC_IP, PUBLIC_IP], "on_blocked was still asked"
