@@ -81,7 +81,7 @@ What gets looked up is `REMOTE_ADDR`, whoever opened the connection to your app 
 | nothing | the visitor's | it works |
 | nginx, on a gunicorn port | `127.0.0.1`, or nginx's private address | everybody looks clean, and the log warns once of an address that is not public |
 | nginx, on a gunicorn Unix socket | empty | nobody is looked up, and `found.error` says `no client address on the request` |
-| nginx, on a uvicorn port of the same machine | the visitor's, since uvicorn believes a header from `127.0.0.1` | it works |
+| nginx, on a uvicorn port of the same machine | the visitor's, since uvicorn believes a header from `127.0.0.1` | it works, once nginx writes `X-Forwarded-For` (below) |
 | a CDN and nothing else | the CDN's, a public address | every visitor is the CDN, and no warning says so |
 
 For the two gunicorn rows, read the header yourself and say how many proxies are yours:
@@ -111,7 +111,7 @@ from vpndetection_django import block_if
 def place_ad(request): ...
 ```
 
-It works on `async` views. It reads the answer the middleware already has, and raises an error on a site without the middleware. A class-based view is wrapped in `urls.py`: `path("ads/new/", block_if({"is_tor": True})(PlaceAd.as_view()))`. `method_decorator` works as well.
+It works on `async` views. It reads the answer the middleware already has, and raises an error on a site without the middleware. A class-based view is wrapped in `urls.py`: `path("ads/new/", block_if({"is_tor": True})(PlaceAd.as_view()))`. `method_decorator` works on a method such as `get` as well; an async view's `dispatch` is the one to leave to `urls.py`.
 
 To refuse on every URL, put the same condition in the settings as `block_condition`. These are the shapes you will want:
 
@@ -147,7 +147,7 @@ VPNDETECTION = {
 
 Perhaps we were slow, perhaps somebody rotated your key or your quota is used. The visitor goes in, no condition is tried, and `found.error` has the reason. `"fail_closed": True` refuses everybody until answers return, which few sites can afford, so give `fail_closed=True` to the `block_if` of [the view that needs it](https://docs.vpndetection.io/get-started/production?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django).
 
-**A failing lookup is logged**, each sort at most once a minute. The `vpndetection` logger gets a used-up quota (`quota_exceeded`) and a refused key (`unauthorized` or `forbidden`) as errors, and a timeout or a fault on our side as a warning. A wrong key lets everybody in, so have both kinds of error reach a person.
+**A failing lookup is logged**, each sort at most once a minute. The `vpndetection` logger gets a used-up quota (`quota_exceeded`) and a refused key (`unauthorized` or `forbidden`) as errors, and a timeout or a fault on our side as a warning. A wrong key lets everybody in, so have both kinds of error reach a person. An address that can't be read, such as one with a port on it, passes with no line, and only `found.error` says so.
 
 ## What a visitor costs
 
