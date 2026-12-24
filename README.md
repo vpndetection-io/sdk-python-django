@@ -111,7 +111,7 @@ from vpndetection_django import block_if
 def place_ad(request): ...
 ```
 
-It works on `async` views. It reads the answer the middleware already has, and raises an error on a site without the middleware. A class-based view is wrapped in `urls.py`: `path("ads/new/", block_if({"is_tor": True})(PlaceAd.as_view()))`. Avoid `method_decorator` here, which builds the check anew for each request and repeats its warnings.
+It works on `async` views. It reads the answer the middleware already has, and raises an error on a site without the middleware. A class-based view is wrapped in `urls.py`: `path("ads/new/", block_if({"is_tor": True})(PlaceAd.as_view()))`. `method_decorator` works as well.
 
 To refuse on every URL, put the same condition in the settings as `block_condition`. These are the shapes you will want:
 

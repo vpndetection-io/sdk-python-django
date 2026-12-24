@@ -120,15 +120,25 @@ def block_if(
     than none.
     """
     refuse = on_blocked or _refuse
+    # One Guard a view, kept here: Django's ``method_decorator`` applies the decorator anew for
+    # every request, and a Guard of each one's own would repeat its warnings.
+    guards: dict[tuple[str | None, str], Guard] = {}
 
     def decorate(view: View) -> View:
-        guard = Guard(
-            condition,
-            fail_closed=fail_closed,
-            on_missing_field=on_missing_field,
-            on_warn=on_warn,
-            name=f"block_if on {getattr(view, '__qualname__', view)}",
-        )
+        name: str = getattr(view, "__qualname__", type(view).__qualname__)
+        key = (getattr(view, "__module__", None), name)
+        guard = guards.get(key)
+        if guard is None:
+            guard = guards.setdefault(
+                key,
+                Guard(
+                    condition,
+                    fail_closed=fail_closed,
+                    on_missing_field=on_missing_field,
+                    on_warn=on_warn,
+                    name=f"block_if on {name}",
+                ),
+            )
 
         def refusal(request: HttpRequest) -> HttpResponse | None:
             found = lookup(request)
