@@ -147,7 +147,7 @@ VPNDETECTION = {
 
 Perhaps we were slow, perhaps somebody rotated your key or your quota is used. The visitor goes in, no condition is tried, and `found.error` has the reason. `"fail_closed": True` refuses everybody until answers return, which few sites can afford, so give `fail_closed=True` to the `block_if` of [the view that needs it](https://docs.vpndetection.io/get-started/production?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django).
 
-**Only a used-up quota is logged for you**, as an error from the `vpndetection` logger that names `quota_exceeded`, at most once a minute. A wrong key lets everybody in without a word, which is why `decide` writes the error down itself. Have both `quota_exceeded` and `unauthorized` reach a person.
+**A failing lookup is logged**, each sort at most once a minute. The `vpndetection` logger gets a used-up quota (`quota_exceeded`) and a refused key (`unauthorized` or `forbidden`) as errors, and a timeout or a fault on our side as a warning. A wrong key lets everybody in, so have both kinds of error reach a person.
 
 ## What a visitor costs
 
@@ -174,7 +174,7 @@ A misspelled key stops Django at startup, and so does a condition that would mat
 
 ## Fields that are None
 
-`None` is a question your plan didn't ask, and no condition on such a field ever matches ([what each plan answers](https://docs.vpndetection.io/get-started/plans-and-fields?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django#a-missing-field-is-not-false)). The log names a missing flag or object, once. It won't tell you that `vpn` came without its `confidence`, as it does on some paid plans.
+`None` is a question your plan didn't ask, and no condition on such a field ever matches ([what each plan answers](https://docs.vpndetection.io/get-started/plans-and-fields?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django#a-missing-field-is-not-false)). The log names what is missing, once, down to a detail such as `vpn.confidence`.
 
 ```python
 found.result.is_hosting  # None on a free key
