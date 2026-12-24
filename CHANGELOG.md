@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.11 - 2026-12-24
+
+### Fixes
+
+- A refused visitor stays refused when on_blocked returns nothing ([`fd6610c`](https://github.com/vpndetection-io/sdk-python-django/commit/fd6610c7b56cf361cd68f18e0cbbc70949b58eee))
+- block_if through method_decorator warns once, not on every request ([`40a61a7`](https://github.com/vpndetection-io/sdk-python-django/commit/40a61a7826623a446c95aaad3b1642559b1f29d9))
+- An on_blocked that cannot be called is refused where it is set ([`6d3816a`](https://github.com/vpndetection-io/sdk-python-django/commit/6d3816a7347cfcdafbb00a5621beb07327e3c74c))
+- Require vpndetection 6.4.0: a failed lookup and a missing key are logged ([`30886f5`](https://github.com/vpndetection-io/sdk-python-django/commit/30886f512637561dde12185a4683d911912a4a7f))
+
 ## 3.0.10 - 2026-12-23
 
 ### Fixes
