@@ -7,11 +7,13 @@ a public address, through a selector.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import pathlib
 import socket
 import threading
+from functools import wraps
 from typing import Any
 
 import django
@@ -37,7 +39,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.servers.basehttp import WSGIRequestHandler, WSGIServer
 from django.core.wsgi import get_wsgi_application
 from django.http import HttpRequest, JsonResponse
-from django.test import Client, RequestFactory
+from django.test import AsyncClient, Client, RequestFactory
 from django.urls import path
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -1044,3 +1046,55 @@ def test_an_on_blocked_that_returns_nothing_still_refuses() -> None:
     )
     assert get(client) == (403, {"error": "access denied"})
     assert SEEN == [PUBLIC_IP, PUBLIC_IP], "on_blocked was still asked"
+
+
+def passing_on(view_func: Any) -> Any:
+    """Another decorator between ``method_decorator`` and ``block_if``."""
+
+    @wraps(view_func)
+    def wrapper(request: Any, *args: Any, **kwargs: Any) -> Any:
+        return view_func(request, *args, **kwargs)
+
+    return wrapper
+
+
+@method_decorator(block_if({"is_vpn": True}), name="dispatch")
+class AsyncDispatchGuarded(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+@method_decorator([block_if({"is_vpn": True}), passing_on], name="dispatch")
+class AsyncDispatchStacked(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+@method_decorator(block_if({"is_vpn": True}), name="options")
+class AsyncOptionsGuarded(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+urlpatterns.append(path("async-dispatch", AsyncDispatchGuarded.as_view()))
+urlpatterns.append(path("async-stacked", AsyncDispatchStacked.as_view()))
+urlpatterns.append(path("async-options", AsyncOptionsGuarded.as_view()))
+
+
+@pytest.mark.parametrize("server", ["wsgi", "asgi"])
+@pytest.mark.parametrize(
+    "method,url",
+    [("get", "/async-dispatch"), ("get", "/async-stacked"), ("options", "/async-options")],
+)
+def test_method_decorator_on_an_async_views_dispatch_refuses_with_a_403(
+    server: str, method: str, url: str
+) -> None:
+    for is_vpn, status in ((True, 403), (False, 200)):
+        client = call(client=serving({"is_vpn": is_vpn}), ip_selector=fixed_ip)
+        if server == "wsgi":
+            response = getattr(client, method)(url)
+        else:
+            response = asyncio.run(getattr(AsyncClient(), method)(url))
+        assert response.status_code == status, f"is_vpn {is_vpn}"
+        if status == 403:
+            assert json.loads(response.content) == {"error": "access denied"}

@@ -48,6 +48,9 @@ __version__ = "3.0.11"
 
 View = TypeVar("View", bound=Callable[..., Any])
 
+# The sync methods of an async class-based view whose answer Django awaits.
+_AWAITED_METHODS = ("dispatch", "options", "http_method_not_allowed")
+
 # Set on a request ``skip`` claimed, so block_if can tell it from one the middleware
 # never saw.
 _SKIPPED = "_vpndetection_skipped"
@@ -126,6 +129,7 @@ def block_if(
     guards: dict[tuple[str | None, str], Guard] = {}
 
     def decorate(view: View) -> View:
+        awaited = _is_awaited(view)
         name: str = getattr(view, "__qualname__", type(view).__qualname__)
         key = (getattr(view, "__module__", None), name)
         guard = guards.get(key)
@@ -166,13 +170,33 @@ def block_if(
         @wraps(view)
         def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
             refused = refusal(request)
-            if refused is not None:
-                return refused
-            return view(request, *args, **kwargs)
+            if refused is None:
+                return view(request, *args, **kwargs)
+            return _resolved(refused) if awaited else refused
 
         return guarded  # type: ignore[return-value]
 
     return decorate
+
+
+def _is_awaited(view: Callable[..., Any]) -> bool:
+    """Whether Django awaits what `view` returns though it is no coroutine function: a sync
+    method of an async class-based view, which ``method_decorator`` hands the decorator."""
+    if getattr(view, "__name__", None) not in _AWAITED_METHODS:
+        return False
+    # ``method_decorator`` passes a partial of the bound method, and another decorator of its
+    # list may have wrapped that.
+    inner: Any = view
+    while inner is not None:
+        owner = getattr(getattr(inner, "func", inner), "__self__", None)
+        if owner is not None:
+            return bool(getattr(owner, "view_is_async", False))
+        inner = getattr(inner, "__wrapped__", None)
+    return False
+
+
+async def _resolved(response: HttpResponse) -> HttpResponse:
+    return response
 
 
 class VPNDetectionMiddleware:
