@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.12 - 2026-12-25
+
+### Features
+
+- Require vpndetection 6.5.0: text that is no IP address is never looked up ([`b1e195d`](https://github.com/vpndetection-io/sdk-python-django/commit/b1e195d49f0259b3f397ef566b3f78a014a6ddd0))
+
+### Fixes
+
+- block_if through method_decorator on an async view's dispatch refuses with a 403 ([`68729eb`](https://github.com/vpndetection-io/sdk-python-django/commit/68729eb22a328b646e2497f1537dcdbf1314f0b1))
+
 ## 3.0.11 - 2026-12-24
 
 ### Fixes
