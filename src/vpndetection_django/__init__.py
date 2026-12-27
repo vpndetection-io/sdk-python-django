@@ -163,7 +163,7 @@ def block_if(
             async def guarded_async(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
                 refused = refusal(request)
                 if refused is not None:
-                    return refused
+                    return await _resolved(request, refused)
                 return await view(request, *args, **kwargs)
 
             return guarded_async  # type: ignore[return-value]
@@ -173,7 +173,7 @@ def block_if(
             refused = refusal(request)
             if refused is None:
                 return view(request, *args, **kwargs)
-            return _resolved(refused) if awaited else refused
+            return _resolved(request, refused) if awaited else refused
 
         return guarded  # type: ignore[return-value]
 
@@ -196,10 +196,14 @@ def _is_awaited(view: Callable[..., Any]) -> bool:
     return False
 
 
-async def _resolved(response: Any) -> Any:
+async def _resolved(request: HttpRequest, response: Any) -> Any:
     # An ``async def`` ``on_blocked`` hands back a coroutine, which Django awaited here before
     # the refusal was made awaitable.
-    return await response if isawaitable(response) else response
+    if not isawaitable(response):
+        return response
+    # One that answers None, as one that only logs does, still refuses, as `_refusal` has it.
+    answer = await response
+    return JsonResponse({"error": "access denied"}, status=403) if answer is None else answer
 
 
 class VPNDetectionMiddleware:

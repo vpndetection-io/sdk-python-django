@@ -1120,3 +1120,36 @@ def test_an_async_on_blocked_on_an_async_views_dispatch_still_answers() -> None:
     response = asyncio.run(AsyncClient().get("/async-later"))
     assert response.status_code == 451
     assert json.loads(response.content) == {"why": PUBLIC_IP}
+
+
+async def note_only(request: HttpRequest, found: Any) -> None:
+    return None
+
+
+@method_decorator(block_if({"is_vpn": True}, on_blocked=note_only), name="dispatch")  # type: ignore[arg-type]
+class AsyncDispatchOnlyNoted(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+urlpatterns.append(path("async-noted", AsyncDispatchOnlyNoted.as_view()))
+
+
+def test_an_async_on_blocked_that_returns_nothing_still_refuses() -> None:
+    call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    response = asyncio.run(AsyncClient().get("/async-noted"))
+    assert response.status_code == 403
+
+
+@block_if({"is_vpn": True}, on_blocked=refuse_later)  # type: ignore[arg-type]
+async def guarded_async_refused_later(request: HttpRequest) -> JsonResponse:
+    return view(request)
+
+
+urlpatterns.append(path("async-view-later", guarded_async_refused_later))
+
+
+def test_an_async_on_blocked_on_an_async_view_answers_the_refusal() -> None:
+    call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    response = asyncio.run(AsyncClient().get("/async-view-later"))
+    assert response.status_code == 451
