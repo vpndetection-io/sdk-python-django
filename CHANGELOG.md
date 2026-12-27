@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.13 - 2026-12-27
+
+### Fixes
+
+- Require vpndetection 6.5.1: a wrong base URL is logged, and an async skip is refused ([`40ec6ae`](https://github.com/vpndetection-io/sdk-python-django/commit/40ec6ae301610cad8d17116e6eed48860196536f))
+- block_if with an async on_blocked on an async view's dispatch answers it, as before ([`a452403`](https://github.com/vpndetection-io/sdk-python-django/commit/a4524030069be7eae9139cac7f5cfa1b523f7a63))
+- Package metadata: list Python 3.15 ([`7f05a92`](https://github.com/vpndetection-io/sdk-python-django/commit/7f05a9249d08a2c34ef2b96210d116ee46198e91))
+- An async on_blocked of block_if on an async view is awaited, and one that returns nothing refuses ([`5c18183`](https://github.com/vpndetection-io/sdk-python-django/commit/5c181831528dba1dfc2c47d249ab0f6fc7dc088a))
+
 ## 3.0.12 - 2026-12-25
 
 ### Features
