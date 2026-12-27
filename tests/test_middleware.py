@@ -1098,3 +1098,25 @@ def test_method_decorator_on_an_async_views_dispatch_refuses_with_a_403(
         assert response.status_code == status, f"is_vpn {is_vpn}"
         if status == 403:
             assert json.loads(response.content) == {"error": "access denied"}
+
+
+async def refuse_later(request: HttpRequest, found: Any) -> JsonResponse:
+    return JsonResponse({"why": found.ip}, status=451)
+
+
+@method_decorator(block_if({"is_vpn": True}, on_blocked=refuse_later), name="dispatch")  # type: ignore[arg-type]
+class AsyncDispatchRefusedLater(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+urlpatterns.append(path("async-later", AsyncDispatchRefusedLater.as_view()))
+
+
+def test_an_async_on_blocked_on_an_async_views_dispatch_still_answers() -> None:
+    """Django awaited what such an ``on_blocked`` handed back there before the refusal was
+    made awaitable, so it has to be awaited for it now."""
+    call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    response = asyncio.run(AsyncClient().get("/async-later"))
+    assert response.status_code == 451
+    assert json.loads(response.content) == {"why": PUBLIC_IP}

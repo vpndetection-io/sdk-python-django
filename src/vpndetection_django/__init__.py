@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import wraps
+from inspect import isawaitable
 from typing import Any, TypeVar
 
 from asgiref.sync import iscoroutinefunction
@@ -195,8 +196,10 @@ def _is_awaited(view: Callable[..., Any]) -> bool:
     return False
 
 
-async def _resolved(response: HttpResponse) -> HttpResponse:
-    return response
+async def _resolved(response: Any) -> Any:
+    # An ``async def`` ``on_blocked`` hands back a coroutine, which Django awaited here before
+    # the refusal was made awaitable.
+    return await response if isawaitable(response) else response
 
 
 class VPNDetectionMiddleware:
