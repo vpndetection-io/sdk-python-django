@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.14 - 2026-12-28
+
+### Features
+
+- Require vpndetection 6.6.0: a proxy answer says how the address matched ([`f85b42e`](https://github.com/vpndetection-io/sdk-python-django/commit/f85b42e61d23894c0b7ae97394db7ac991d3820d))
+
+### Fixes
+
+- An async def on_blocked answers a refused visitor ([`f504cdb`](https://github.com/vpndetection-io/sdk-python-django/commit/f504cdbc476132221508f21e9b795fc66f49eb33))
+
 ## 3.0.13 - 2026-12-27
 
 ### Fixes
