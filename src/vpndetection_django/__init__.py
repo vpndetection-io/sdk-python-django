@@ -14,6 +14,7 @@ only the parts that are genuinely Django-shaped.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from inspect import isawaitable
@@ -178,7 +179,7 @@ def block_if(
                 return view(request, *args, **kwargs)
             if awaited:
                 return _resolved(refused)
-            if isawaitable(refused) and _answers_an_async_view(request):
+            if isawaitable(refused) and (_on_event_loop() or _answers_an_async_class(request)):
                 return refused
             return _finished(refused)
 
@@ -213,11 +214,21 @@ def _finished(response: Any) -> Any:
     return async_to_sync(_resolved)(response) if isawaitable(response) else response
 
 
-def _answers_an_async_view(request: HttpRequest) -> bool:
-    """Whether Django resolved this request to an async view, and so awaits what comes back:
-    from a sync method of one that ``_is_awaited`` does not know, too."""
-    match = getattr(request, "resolver_match", None)
-    return match is not None and iscoroutinefunction(match.func)
+def _answers_an_async_class(request: HttpRequest) -> bool:
+    """Whether Django resolved this request to an async class-based view, and so awaits what
+    a sync method of it hands back, one ``_is_awaited`` does not know too. Under WSGI it
+    calls the view before the loop that awaits it is running."""
+    func = getattr(getattr(request, "resolver_match", None), "func", None)
+    return bool(getattr(getattr(func, "view_class", None), "view_is_async", False))
+
+
+def _on_event_loop() -> bool:
+    """Whether this thread is running an event loop, where an answer can only be awaited."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 class VPNDetectionMiddleware:

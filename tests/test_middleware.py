@@ -20,6 +20,7 @@ import django
 import httpx
 import pytest
 import vpndetection
+from asgiref.sync import sync_to_async
 from django.conf import settings
 
 PUBLIC_IP = "45.83.91.1"
@@ -1260,3 +1261,21 @@ def test_an_async_on_blocked_answers_for_the_middleware(
 def test_an_async_on_blocked_answers_for_block_if(protocol: str, name: str, kind: str) -> None:
     call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
     assert _through(protocol, f"/later/{name}/{kind}") == ASYNC_REFUSALS[name][1]
+
+
+for _name, (_refuser, _) in ASYNC_REFUSALS.items():
+    _guarded = block_if({"is_vpn": True}, on_blocked=_refuser)(_sync_view)
+
+    async def _around(request: HttpRequest, inner: Any = _guarded) -> Any:
+        return await sync_to_async(inner)(request)
+
+    urlpatterns.append(path(f"later/{_name}/threaded", _around))
+
+
+@pytest.mark.parametrize("protocol", ["wsgi", "asgi"])
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+def test_an_async_on_blocked_answers_for_a_sync_view_an_async_one_runs_in_a_thread(
+    protocol: str, name: str
+) -> None:
+    call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    assert _through(protocol, f"/later/{name}/threaded") == ASYNC_REFUSALS[name][1]
