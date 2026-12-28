@@ -309,17 +309,19 @@ def test_an_on_blocked_of_none_leaves_the_middlewares_own_refusal() -> None:
 
 def test_skip_leaves_the_request_untouched() -> None:
     client = serving({"is_vpn": True})
-    status, body = get(
-        call(
-            client=client,
-            ip_selector=fixed_ip,
-            block_condition={"is_vpn": True},
-            skip=lambda request: request.path == "/",
-        )
+    browser = call(
+        client=client,
+        ip_selector=fixed_ip,
+        block_condition={"is_vpn": True},
+        skip=lambda request: request.path == "/",
     )
+    status, body = get(browser)
     assert status == 200
     assert body["attached"] is False
     assert client.asked == []
+    # A path it does not claim is judged, so this fails with the middleware taken out.
+    assert get(browser, "/guarded")[0] == 403
+    assert client.asked == [PUBLIC_IP]
 
 
 def test_lookup_is_the_attached_answer_or_none() -> None:
@@ -1153,3 +1155,108 @@ def test_an_async_on_blocked_on_an_async_view_answers_the_refusal() -> None:
     call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
     response = asyncio.run(AsyncClient().get("/async-view-later"))
     assert response.status_code == 451
+
+
+async def later(request: HttpRequest, found: Any) -> JsonResponse:
+    await asyncio.sleep(0)
+    return JsonResponse({"why": "later"}, status=451)
+
+
+async def note_later(request: HttpRequest, found: Any) -> Any:
+    await asyncio.sleep(0)
+
+
+class RefuseLater:
+    async def __call__(self, request: HttpRequest, found: Any) -> JsonResponse:
+        return await later(request, found)
+
+
+ASYNC_REFUSALS: dict[str, tuple[Any, tuple[int, dict[str, Any]]]] = {
+    "async-def": (later, (451, {"why": "later"})),
+    "returns-nothing": (note_later, (403, {"error": "access denied"})),
+    "async-call": (RefuseLater(), (451, {"why": "later"})),
+}
+
+
+def _sync_view(request: HttpRequest) -> JsonResponse:
+    return view(request)
+
+
+async def _async_view(request: HttpRequest) -> JsonResponse:
+    return view(request)
+
+
+class _SyncClass(View):
+    def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+class _AsyncClass(View):
+    async def get(self, request: HttpRequest) -> JsonResponse:
+        return view(request)
+
+
+def _unwrapped(method: Any) -> Any:
+    """A decorator that keeps no trace of the method it wraps, as one without
+    ``functools.wraps`` does, so ``block_if`` cannot tell that Django awaits it."""
+
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
+        return method(request, *args, **kwargs)
+
+    return wrapper
+
+
+for _name, (_refuser, _) in ASYNC_REFUSALS.items():
+    _gate = block_if({"is_vpn": True}, on_blocked=_refuser)
+
+    @method_decorator(_gate, name="dispatch")
+    class _Sync(_SyncClass):
+        pass
+
+    @method_decorator(_gate, name="dispatch")
+    class _Async(_AsyncClass):
+        pass
+
+    @method_decorator([_gate, _unwrapped], name="dispatch")
+    class _Hidden(_AsyncClass):
+        pass
+
+    urlpatterns += [
+        path(f"later/{_name}/sync", _gate(_sync_view)),
+        path(f"later/{_name}/async", _gate(_async_view)),
+        path(f"later/{_name}/sync-class", _Sync.as_view()),
+        path(f"later/{_name}/async-class", _Async.as_view()),
+        path(f"later/{_name}/hidden", _Hidden.as_view()),
+    ]
+
+
+def _through(protocol: str, url: str) -> tuple[int, dict[str, Any]]:
+    if protocol == "wsgi":
+        return get(Client(), url)
+    response = asyncio.run(AsyncClient().get(url))
+    return response.status_code, json.loads(response.content)
+
+
+@pytest.mark.parametrize("protocol", ["wsgi", "asgi"])
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+@pytest.mark.parametrize("kind", ["sync", "async"])
+def test_an_async_on_blocked_answers_for_the_middleware(
+    protocol: str, name: str, kind: str
+) -> None:
+    refuser, expected = ASYNC_REFUSALS[name]
+    call(
+        client=serving({"is_vpn": True}),
+        ip_selector=fixed_ip,
+        block_condition={"is_vpn": True},
+        on_blocked=refuser,
+    )
+    url = "/" if kind == "sync" else f"/later/{name}/async"
+    assert _through(protocol, url) == expected
+
+
+@pytest.mark.parametrize("protocol", ["wsgi", "asgi"])
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+@pytest.mark.parametrize("kind", ["sync", "async", "sync-class", "async-class", "hidden"])
+def test_an_async_on_blocked_answers_for_block_if(protocol: str, name: str, kind: str) -> None:
+    call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
+    assert _through(protocol, f"/later/{name}/{kind}") == ASYNC_REFUSALS[name][1]
