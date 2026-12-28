@@ -14,12 +14,12 @@ only the parts that are genuinely Django-shaped.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import wraps
 from inspect import isawaitable
 from typing import Any, TypeVar
 
-from asgiref.sync import iscoroutinefunction
+from asgiref.sync import async_to_sync, iscoroutinefunction
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -100,7 +100,8 @@ def lookup(request: HttpRequest) -> Lookup | None:
 def block_if(
     condition: Conditions,
     *,
-    on_blocked: Callable[[HttpRequest, Lookup], HttpResponse] | None = None,
+    on_blocked: Callable[[HttpRequest, Lookup], HttpResponse | Awaitable[HttpResponse]]
+    | None = None,
     fail_closed: bool = False,
     on_missing_field: MissingFieldAction = "warn",
     on_warn: Callable[[str], None] | None = None,
@@ -117,6 +118,8 @@ def block_if(
     up again, and a member your plan does not serve is reported once, as the
     middleware's own condition reports it. A condition that constrains nothing is
     refused when the decorator is applied.
+
+    ``on_blocked`` may be ``async def``, on a sync view too.
 
     A request ``skip`` claimed carries no answer and reaches the view, and so does one
     whose lookup failed unless you set ``fail_closed``. A request the middleware never
@@ -146,7 +149,7 @@ def block_if(
                 ),
             )
 
-        def refusal(request: HttpRequest) -> HttpResponse | None:
+        def refusal(request: HttpRequest) -> Any:
             found = lookup(request)
             if found is None:
                 if getattr(request, _SKIPPED, False):
@@ -163,7 +166,7 @@ def block_if(
             async def guarded_async(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
                 refused = refusal(request)
                 if refused is not None:
-                    return await _resolved(request, refused)
+                    return await _resolved(refused)
                 return await view(request, *args, **kwargs)
 
             return guarded_async  # type: ignore[return-value]
@@ -173,7 +176,11 @@ def block_if(
             refused = refusal(request)
             if refused is None:
                 return view(request, *args, **kwargs)
-            return _resolved(request, refused) if awaited else refused
+            if awaited:
+                return _resolved(refused)
+            if isawaitable(refused) and _answers_an_async_view(request):
+                return refused
+            return _finished(refused)
 
         return guarded  # type: ignore[return-value]
 
@@ -196,14 +203,21 @@ def _is_awaited(view: Callable[..., Any]) -> bool:
     return False
 
 
-async def _resolved(request: HttpRequest, response: Any) -> Any:
-    # An ``async def`` ``on_blocked`` hands back a coroutine, which Django awaited here before
-    # the refusal was made awaitable.
-    if not isawaitable(response):
-        return response
-    # One that answers None, as one that only logs does, still refuses, as `_refusal` has it.
-    answer = await response
-    return JsonResponse({"error": "access denied"}, status=403) if answer is None else answer
+async def _resolved(response: Any) -> Any:
+    return await response if isawaitable(response) else response
+
+
+def _finished(response: Any) -> Any:
+    """``response`` for a caller that cannot await it, an ``async def`` ``on_blocked``'s run to
+    its end: on the server's event loop under ASGI, and on one of its own under WSGI."""
+    return async_to_sync(_resolved)(response) if isawaitable(response) else response
+
+
+def _answers_an_async_view(request: HttpRequest) -> bool:
+    """Whether Django resolved this request to an async view, and so awaits what comes back:
+    from a sync method of one that ``_is_awaited`` does not know, too."""
+    match = getattr(request, "resolver_match", None)
+    return match is not None and iscoroutinefunction(match.func)
 
 
 class VPNDetectionMiddleware:
@@ -226,7 +240,7 @@ class VPNDetectionMiddleware:
         configured: dict[str, Any] = dict(getattr(settings, "VPNDETECTION", {}) or {})
         on_blocked = configured.pop("on_blocked", None)
         _check_on_blocked(on_blocked)
-        self._on_blocked: Callable[[HttpRequest, Lookup], HttpResponse] = on_blocked or _refuse
+        self._on_blocked: Callable[[HttpRequest, Lookup], Any] = on_blocked or _refuse
         self._core: Core[HttpRequest] = Core(
             Options(**configured), default_ip_selector, _user_agent
         )
@@ -239,19 +253,29 @@ class VPNDetectionMiddleware:
             return self._get_response(request)
         request.vpndetection = lookup
         if lookup.blocked:
-            return _refusal(self._on_blocked, request, lookup)
+            return _finished(_refusal(self._on_blocked, request, lookup))
         return self._get_response(request)
 
 
 def _refusal(
-    on_blocked: Callable[[HttpRequest, Lookup], HttpResponse],
+    on_blocked: Callable[[HttpRequest, Lookup], Any],
     request: HttpRequest,
     found: Lookup,
-) -> HttpResponse:
-    """What ``on_blocked`` answers a refused visitor with. One that answers None, as one
-    that only logs does, still refuses: a view would otherwise run."""
+) -> Any:
+    """What ``on_blocked`` answers a refused visitor with, to be awaited where it is
+    ``async def``. One that answers None, as one that only logs does, still refuses: a view
+    would otherwise run."""
     answer = on_blocked(request, found)
+    if isawaitable(answer):
+        return _refusal_when_done(answer, request, found)
     return _refuse(request, found) if answer is None else answer
+
+
+async def _refusal_when_done(
+    answer: Awaitable[Any], request: HttpRequest, found: Lookup
+) -> HttpResponse:
+    response = await answer
+    return _refuse(request, found) if response is None else response
 
 
 def _check_on_blocked(on_blocked: object) -> None:
