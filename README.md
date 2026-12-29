@@ -147,7 +147,7 @@ VPNDETECTION = {
 
 Perhaps we were slow, perhaps somebody rotated your key or your quota is used. The visitor goes in, no condition is tried, and `found.error` has the reason. `"fail_closed": True` refuses everybody until answers return, which few sites can afford, so give `fail_closed=True` to the `block_if` of [the view that needs it](https://docs.vpndetection.io/get-started/production?utm_source=readme&utm_medium=referral&utm_campaign=sdk-python-django).
 
-**A failing lookup is logged**, each sort at most once a minute. The `vpndetection` logger gets a used-up quota (`quota_exceeded`) and a refused key (`unauthorized` or `forbidden`) as errors, and a timeout or a fault on our side as a warning. A wrong key lets everybody in, so have both kinds of error reach a person. An address that can't be read, such as one with a port on it, passes with no line, and only `found.error` says so.
+**A failing lookup is logged**, each sort at most once a minute. The `vpndetection` logger gets a used-up quota (`quota_exceeded`) and a refused key (`unauthorized` or `forbidden`) as errors, and a timeout or a fault on our side as a warning. A wrong key lets everybody in, so have both kinds of error reach a person. An address a proxy wrote with its port is read without it. One that can't be read passes with no line, and only `found.error` says so.
 
 ## What a visitor costs
 

@@ -1279,3 +1279,18 @@ def test_an_async_on_blocked_answers_for_a_sync_view_an_async_one_runs_in_a_thre
 ) -> None:
     call(client=serving({"is_vpn": True}), ip_selector=fixed_ip)
     assert _through(protocol, f"/later/{name}/threaded") == ASYNC_REFUSALS[name][1]
+
+
+def test_an_address_written_with_its_port_is_still_refused() -> None:
+    client = serving({"is_vpn": True})
+
+    status, _ = get(
+        call(
+            {"X-Real-IP": f"{PUBLIC_IP}:51234"},
+            client=client,
+            ip_selector=header_ip_selector("X-Real-IP"),
+            block_condition={"is_vpn": True},
+        )
+    )
+
+    assert status == 403 and client.asked == [PUBLIC_IP]  # type: ignore[attr-defined]
