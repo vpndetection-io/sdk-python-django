@@ -25,7 +25,7 @@ classifiers = [
     "Topic :: Security",
     "Typing :: Typed",
 ]
-dependencies = ["vpndetection>=6.6.1,<7", "django>=4.2"]
+dependencies = ["vpndetection>=6.6.2,<7", "django>=4.2"]
 
 [project.urls]
 Homepage = "https://vpndetection.io"
