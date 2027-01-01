@@ -33,7 +33,7 @@ jobs:
       - run: pip install -e ".[dev]" build
       - run: pytest
       - run: python -m build
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   # This version's section of CHANGELOG.md, as the tag's GitHub Release. It
   # waits for the publish, so no release page names a version the registry
