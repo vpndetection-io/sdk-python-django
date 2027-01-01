@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 2.0.5 are described by their release commits.
 
+## 3.0.16 - 2027-01-01
+
+### Fixes
+
+- Return the blocked response when an async view calls a sync view ([`656429a`](https://github.com/vpndetection-io/sdk-python-django/commit/656429a1fd2d8fb89a0fd05c3c48da485214889b))
+- Require vpndetection 6.6.2 to reject ambiguous base URLs ([`1109d5e`](https://github.com/vpndetection-io/sdk-python-django/commit/1109d5e540213d03fed648c39f19fe6d034f203a))
+
 ## 3.0.15 - 2026-12-29
 
 ### Fixes
