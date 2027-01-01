@@ -15,7 +15,7 @@ only the parts that are genuinely Django-shaped.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from functools import wraps
 from inspect import isawaitable
 from typing import Any, TypeVar
@@ -120,7 +120,8 @@ def block_if(
     middleware's own condition reports it. A condition that constrains nothing is
     refused when the decorator is applied.
 
-    ``on_blocked`` may be ``async def``, on a sync view too.
+    ``on_blocked`` may be ``async def``, on a sync view too. From an async view you can
+    return the response directly or await it to run ``on_blocked`` first.
 
     A request ``skip`` claimed carries no answer and reaches the view, and so does one
     whose lookup failed unless you set ``fail_closed``. A request the middleware never
@@ -180,7 +181,7 @@ def block_if(
             if awaited:
                 return _resolved(refused)
             if isawaitable(refused) and (_on_event_loop() or _answers_an_async_class(request)):
-                return refused
+                return _Refusal(refused)
             return _finished(refused)
 
         return guarded  # type: ignore[return-value]
@@ -229,6 +230,44 @@ def _on_event_loop() -> bool:
     except RuntimeError:
         return False
     return True
+
+
+class _Refusal(HttpResponse):  # type: ignore[misc]  # Django ships no types
+    """A refusal whose ``async def`` ``on_blocked`` has not run yet, for a sync view called on
+    an event loop, or as a method of an async class-based view: the caller may await what it
+    gets back or return it as a response. Awaiting it answers what ``on_blocked`` answers. So
+    does returning it from a view: Django calls ``render`` off the loop, as it does a template
+    response's. Read before either, it is a plain 403."""
+
+    def __init__(self, answer: Awaitable[Any]) -> None:
+        super().__init__(
+            b'{"error": "access denied"}', status=403, content_type="application/json"
+        )
+        self._answer = answer
+        # What Django's decorators and a process_template_response hook expect of a response
+        # that has a render method.
+        self.context_data: dict[str, Any] = {}
+        self.template_name = None
+        self._callbacks: list[Callable[[Any], Any]] = []
+
+    def __await__(self) -> Generator[Any, None, Any]:
+        return _resolved(self._answer).__await__()
+
+    def add_post_render_callback(self, callback: Callable[[Any], Any]) -> None:
+        self._callbacks.append(callback)
+
+    def render(self) -> Any:
+        response = _finished(self._answer)
+        # on_blocked's own template response, which Django renders only once: this one.
+        if callable(getattr(response, "render", None)):
+            response = response.render()
+        # What the view set on this one before Django got to it.
+        for name, value in self.headers.items():
+            response.headers.setdefault(name, value)
+        response.cookies.update(self.cookies)
+        for callback in self._callbacks:
+            response = callback(response) or response
+        return response
 
 
 class VPNDetectionMiddleware:
